@@ -1,0 +1,164 @@
+---
+id: abnormal-api
+name: Abnormal (API)
+description: "ABN API-backed indexer"
+language: fr-FR
+type: private
+encoding: UTF-8
+
+links:
+  - https://api.abn.lol/
+
+settings:
+  - name: apikey
+    type: password
+    label: API Key
+  - name: multilang
+    type: checkbox
+    label: Replace MULTi by another language in release name
+    default: false
+  - name: multilanguage
+    type: select
+    label: Replace MULTi by this language
+    default: FRENCH
+    options:
+      FRENCH: FRENCH
+      MULTi.FRENCH: MULTi.FRENCH
+      ENGLISH: ENGLISH
+      MULTi.ENGLISH: MULTi.ENGLISH
+      VOSTFR: VOSTFR
+      MULTi.VOSTFR: MULTi.VOSTFR
+  - name: vostfr
+    type: checkbox
+    label: Replace VOSTFR and SUBFRENCH with ENGLISH
+    default: false
+  # For now, no freeleech parameter available
+  #- name: freeleech
+  #  type: checkbox
+  #  label: Search freeleech only
+  #  default: false
+  - name: sort
+    type: select
+    label: Sort requested from site
+    default: Created
+    options:
+      Created: created
+      Seeders: seeders
+      Size: size
+      ReleaseName: title
+  - name: type
+    type: select
+    label: Order requested from site
+    default: desc
+    options:
+      desc: DESC
+      asc: ASC
+  - name: info_result_number
+    type: info
+    label: Result Number
+    default: The result number cannot be higher than 500. For most users, don't touch it.
+  - name: result_number
+    type: text
+    label: Number of results per search page
+    default: 100
+  - name: info_activity
+    type: info
+    label: Account Inactivity
+    default: Accounts are automatically deactivated after 4 months of inactivity (no connection to the site).
+
+caps:
+  categorymappings:
+    - {id: 1, cat: TV, desc: "Series"}
+    - {id: 2, cat: Movies, desc: "Movies"}
+    - {id: 3, cat: TV/Documentary, desc: "Documentaries"}
+    - {id: 4, cat: TV/Anime, desc: "Anime"}
+    - {id: 5, cat: PC/Games, desc: "Games"}
+    - {id: 6, cat: PC, desc: "Applications"}
+    - {id: 7, cat: Books/EBook, desc: "Ebooks"}
+    - {id: 9, cat: TV, desc: "Emissions"}
+  modes:
+    search: [q]
+    tv-search: [q, season, ep]
+    movie-search: [q]
+    book-search: [q]
+
+search:
+  headers:
+    Authorization: ["Bearer {{ .Config.apikey }}"]
+
+  paths:
+  - path: "api/Release/Search"
+    method: get
+    response:
+      type: json
+
+  inputs:
+    name: "{{ .Keywords }}"
+    page: 1
+    resultByPage: "{{ .Config.result_number }}"
+    sort: "{{ .Config.sort }}"
+    sortDirection: "{{ .Config.type }}"
+    categoryId: "{{join .Categories \",\"}}"
+    # Right now, the API only take one categoryId
+
+  rows:
+    selector: $
+
+  fields:
+    title_phase1:
+      selector: name
+    title_vostfr:
+      text: "{{ .Result.title_phase1 }}"
+      filters:
+        - name: re_replace
+          args: ["(?i)\\b(vostfr|subfrench)\\b", "ENGLISH"]
+    title_phase2:
+      text: "{{ if .Config.vostfr }}{{ .Result.title_vostfr }}{{ else }}{{ .Result.title_phase1 }}{{ end }}"
+    title_multilang:
+      text: "{{ .Result.title_phase2 }}"
+      filters:
+        - name: re_replace
+          args: ["(?i)\\b(MULTI(?!.*(?:FRENCH|ENGLISH|VOSTFR)))\\b", "{{ .Config.multilanguage }}"]
+    title:
+      text: "{{ if .Config.multilang }}{{ .Result.title_multilang }}{{ else }}{{ .Result.title_phase2 }}{{ end }}"
+    category:
+      selector: categoryId
+    details:
+      selector: detailsUrl
+      optional: true
+    download:
+      selector: downloadUrl
+    _id:
+      selector: id
+    date:
+      selector: created
+    size:
+      selector: size
+    seeders:
+      selector: seeders
+      optional: true
+      default: 0
+    leechers:
+      selector: leechers
+      optional: true
+      default: 0
+    grabs:
+      selector: completed
+      optional: true
+      default: 0
+    downloadvolumefactor:
+      selector: freeleech
+      case:
+        "true": 0
+        "false": 1
+        "*": 1
+    uploadvolumefactor:
+      text: 1
+    infohash:
+      selector: infoHash
+      optional: true
+    minimumratio:
+      text: 1.0
+    minimumseedtime:
+      # 4 days (as seconds = 4 x 24 x 60 x 60)
+      text: 345600
